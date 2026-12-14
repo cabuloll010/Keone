@@ -1,0 +1,243 @@
+datasource db {
+  provider = "sqlserver"
+}
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+// ---------------------------------------------------------------------------
+// Better Auth Core Models (MSSQL-compatible) + KèoNè Student/Admin fields
+// ---------------------------------------------------------------------------
+
+model User {
+  id            String    @id @default(cuid()) @db.NVarChar(255)
+  name          String    @db.NVarChar(255)
+  email         String    @unique @db.NVarChar(255)
+  emailVerified Boolean   @default(false)
+  image         String?   @db.NVarChar(Max)
+  createdAt     DateTime  @default(now()) @db.DateTime2
+  updatedAt     DateTime  @updatedAt @db.DateTime2
+
+  // KèoNè role & student profile fields
+  role        String    @default("STUDENT") @db.NVarChar(32) // STUDENT | ADMIN
+  phoneNumber String?   @db.NVarChar(32)
+  schoolId    String?   @db.NVarChar(255)
+  studentCode String?   @db.NVarChar(64)
+  faculty     String?   @db.NVarChar(150)
+  studyYear   Int?
+  isLocked    Boolean   @default(false)
+  lockedAt    DateTime? @db.DateTime2
+  lockReason  String?   @db.NVarChar(500)
+
+  school              SchoolDomain?  @relation(fields: [schoolId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  sessions            Session[]
+  accounts            Account[]
+  ownedActivities     Activity[]     @relation("ActivityOwner")
+  cancelledActivities Activity[]     @relation("ActivityCancelledBy")
+  joinRequests        JoinRequest[]  @relation("JoinRequestUser")
+  markedAttendances   JoinRequest[]  @relation("JoinRequestAttendanceMarker")
+  reportsFiled        Report[]       @relation("ReportReporter")
+  reportsReceived     Report[]       @relation("ReportTargetUser")
+  reportsReviewed     Report[]       @relation("ReportReviewer")
+  blocksInitiated     Block[]        @relation("BlockBlocker")
+  blocksReceived      Block[]        @relation("BlockBlocked")
+  notifications       Notification[]
+
+  @@index([schoolId])
+  @@index([role, isLocked])
+  @@map("user")
+}
+
+model Session {
+  id        String   @id @default(cuid()) @db.NVarChar(255)
+  expiresAt DateTime @db.DateTime2
+  token     String   @unique @db.NVarChar(255)
+  createdAt DateTime @default(now()) @db.DateTime2
+  updatedAt DateTime @updatedAt @db.DateTime2
+  ipAddress String?  @db.NVarChar(255)
+  userAgent String?  @db.NVarChar(Max)
+  userId    String   @db.NVarChar(255)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([userId])
+  @@map("session")
+}
+
+model Account {
+  id                    String    @id @default(cuid()) @db.NVarChar(255)
+  accountId             String    @db.NVarChar(255)
+  providerId            String    @db.NVarChar(255)
+  userId                String    @db.NVarChar(255)
+  accessToken           String?   @db.NVarChar(Max)
+  refreshToken          String?   @db.NVarChar(Max)
+  idToken               String?   @db.NVarChar(Max)
+  accessTokenExpiresAt  DateTime? @db.DateTime2
+  refreshTokenExpiresAt DateTime? @db.DateTime2
+  scope                 String?   @db.NVarChar(Max)
+  password              String?   @db.NVarChar(Max)
+  createdAt             DateTime  @default(now()) @db.DateTime2
+  updatedAt             DateTime  @updatedAt @db.DateTime2
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([userId])
+  @@unique([providerId, accountId])
+  @@map("account")
+}
+
+model Verification {
+  id         String    @id @default(cuid()) @db.NVarChar(255)
+  identifier String    @db.NVarChar(255)
+  value      String    @db.NVarChar(Max)
+  expiresAt  DateTime  @db.DateTime2
+  createdAt  DateTime? @default(now()) @db.DateTime2
+  updatedAt  DateTime? @updatedAt @db.DateTime2
+
+  @@index([identifier])
+  @@map("verification")
+}
+
+// ---------------------------------------------------------------------------
+// KèoNè Domain Models (Code-First)
+// ---------------------------------------------------------------------------
+
+model SchoolDomain {
+  id         String   @id @default(cuid()) @db.NVarChar(255)
+  domain     String   @unique @db.NVarChar(255)
+  schoolName String   @db.NVarChar(255)
+  isActive   Boolean  @default(true)
+  createdAt  DateTime @default(now()) @db.DateTime2
+  updatedAt  DateTime @updatedAt @db.DateTime2
+
+  users User[]
+
+  @@map("school_domains")
+}
+
+model Category {
+  id        String   @id @default(cuid()) @db.NVarChar(255)
+  name      String   @unique @db.NVarChar(100)
+  slug      String   @unique @db.NVarChar(100)
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now()) @db.DateTime2
+  updatedAt DateTime @updatedAt @db.DateTime2
+
+  activities Activity[]
+
+  @@map("categories")
+}
+
+model Activity {
+  id            String    @id @default(cuid()) @db.NVarChar(255)
+  ownerId       String    @db.NVarChar(255)
+  categoryId    String    @db.NVarChar(255)
+  title         String    @db.NVarChar(200)
+  description   String    @db.NVarChar(Max)
+  startTime     DateTime  @db.DateTime2
+  area          String    @db.NVarChar(200)
+  meetingPoint  String    @db.NVarChar(500)
+  slotsNeeded   Int
+  approvedCount Int       @default(0)
+  status        String    @default("OPEN") @db.NVarChar(32) // OPEN | CANCELLED
+  isHidden      Boolean   @default(false)
+  hiddenReason  String?   @db.NVarChar(500)
+  createdAt     DateTime  @default(now()) @db.DateTime2
+  updatedAt     DateTime  @updatedAt @db.DateTime2
+  cancelledAt   DateTime? @db.DateTime2
+  cancelledById String?   @db.NVarChar(255)
+  version       Int       @default(1) // Optimistic concurrency token
+
+  owner        User          @relation("ActivityOwner", fields: [ownerId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  cancelledBy  User?         @relation("ActivityCancelledBy", fields: [cancelledById], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  category     Category      @relation(fields: [categoryId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  joinRequests JoinRequest[]
+  reports      Report[]
+
+  @@index([ownerId])
+  @@index([categoryId])
+  @@index([status, isHidden, startTime])
+  @@index([area])
+  @@map("activities")
+}
+
+model JoinRequest {
+  id                   String    @id @default(cuid()) @db.NVarChar(255)
+  activityId           String    @db.NVarChar(255)
+  userId               String    @db.NVarChar(255)
+  status               String    @default("PENDING") @db.NVarChar(32) // PENDING | APPROVED | REJECTED | WITHDRAWN | REMOVED | CANCELLED
+  requestedAt          DateTime  @default(now()) @db.DateTime2
+  reviewedAt           DateTime? @db.DateTime2
+  withdrawnAt          DateTime? @db.DateTime2
+  attendanceStatus     String    @default("UNMARKED") @db.NVarChar(32) // UNMARKED | PRESENT | ABSENT
+  attendanceMarkedAt   DateTime? @db.DateTime2
+  attendanceMarkedById String?   @db.NVarChar(255)
+  penaltyWaived        Boolean   @default(false)
+  createdAt            DateTime  @default(now()) @db.DateTime2
+  updatedAt            DateTime  @updatedAt @db.DateTime2
+
+  activity           Activity @relation(fields: [activityId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  user               User     @relation("JoinRequestUser", fields: [userId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  attendanceMarkedBy User?    @relation("JoinRequestAttendanceMarker", fields: [attendanceMarkedById], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([activityId, userId])
+  @@index([userId, status])
+  @@index([activityId, status])
+  @@map("join_requests")
+}
+
+model Report {
+  id                   String    @id @default(cuid()) @db.NVarChar(255)
+  reporterId           String    @db.NVarChar(255)
+  targetUserId         String?   @db.NVarChar(255)
+  activityId           String?   @db.NVarChar(255)
+  category             String    @db.NVarChar(64)
+  description          String    @db.NVarChar(Max)
+  status               String    @default("PENDING") @db.NVarChar(32) // PENDING | RESOLVED | DISMISSED
+  isViolationConfirmed Boolean   @default(false)
+  reviewedById         String?   @db.NVarChar(255)
+  reviewedAt           DateTime? @db.DateTime2
+  adminNote            String?   @db.NVarChar(Max)
+  createdAt            DateTime  @default(now()) @db.DateTime2
+  updatedAt            DateTime  @updatedAt @db.DateTime2
+
+  reporter   User      @relation("ReportReporter", fields: [reporterId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  targetUser User?     @relation("ReportTargetUser", fields: [targetUserId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  activity   Activity? @relation(fields: [activityId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  reviewedBy User?     @relation("ReportReviewer", fields: [reviewedById], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([status, createdAt])
+  @@index([reporterId])
+  @@index([targetUserId])
+  @@index([activityId])
+  @@map("reports")
+}
+
+model Block {
+  blockerId String   @db.NVarChar(255)
+  blockedId String   @db.NVarChar(255)
+  createdAt DateTime @default(now()) @db.DateTime2
+
+  blocker User @relation("BlockBlocker", fields: [blockerId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  blocked User @relation("BlockBlocked", fields: [blockedId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@id([blockerId, blockedId])
+  @@index([blockedId])
+  @@map("blocks")
+}
+
+model Notification {
+  id        String   @id @default(cuid()) @db.NVarChar(255)
+  userId    String   @db.NVarChar(255)
+  message   String   @db.NVarChar(500)
+  link      String?  @db.NVarChar(500)
+  isRead    Boolean  @default(false)
+  createdAt DateTime @default(now()) @db.DateTime2
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([userId, isRead, createdAt])
+  @@map("notifications")
+}
